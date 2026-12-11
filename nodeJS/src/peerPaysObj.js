@@ -13,6 +13,13 @@ const ec           = new EC('secp256k1');
 const bitcoin      = require('bitcoinjs-lib');
 const crypto       = require('crypto');
 const mysql        = require('mysql');
+
+// Values from peer messages go into queries only as placeholder parameters,
+// and only as strings: the mysql driver expands objects and arrays into SQL
+// fragments, so a message must not be able to pass one in.
+function sqlStr(v){
+  return (v === null || v === undefined) ? null : String(v);
+}
 const schedule     = require('node-schedule');
 const {MkyWebConsole} = require('./networkWebConsole.js');
 const {pcrypt}        = require('./peerCrypt');
@@ -715,9 +722,9 @@ class peerPaysObj {
         balance : null
      }
      var SQL = `SELECT pledToAdr,pledFromAdr,pledToBalance,pledFrBalance, pledUnixTime from pLedger  
-        where (pledToAdr = '${j.user}' or pledFromAdr = '${j.user}') and pledTxStatus = 1 order by pledUnixTime desc limit 1`;
+        where (pledToAdr = ? or pledFromAdr = ?) and pledTxStatus = 1 order by pledUnixTime desc limit 1`;
 
-     con.query(SQL , async(err, result,fields)=>{
+     con.query(SQL , [sqlStr(j.user), sqlStr(j.user)], async(err, result,fields)=>{
        if (err){
          console.log('error reading pLedger ',err);
          qres.msg = 'Database Error:: '+ err;
@@ -744,9 +751,9 @@ class peerPaysObj {
         transactions : null
      }
      var SQL = `SELECT * from pLedger
-        where (pledToAdr = '${j.user}' or pledFromAdr = '${j.user}') and pledTxStatus = 1 order by pledUnixTime desc `;
+        where (pledToAdr = ? or pledFromAdr = ?) and pledTxStatus = 1 order by pledUnixTime desc `;
 
-     con.query(SQL , async(err, result,fields)=>{
+     con.query(SQL , [sqlStr(j.user), sqlStr(j.user)], async(err, result,fields)=>{
        if (err){
          console.log('error reading pLedger ',err);
          qres.msg = 'Database Error:: '+ err;
@@ -769,10 +776,10 @@ class peerPaysObj {
   doConfirmUserTrans(j,remIp){
     const checkSQL = `
         update pLedger set pledTxStatus = 1
-        WHERE pledTx = '${j.trans.auth.tx}';
+        WHERE pledTx = ?;
     `;
     console.log('doConfirmUserTrans::SQL:',checkSQL,j);
-    con.query(checkSQL, async (err, result) => {
+    con.query(checkSQL, [sqlStr(j.trans.auth.tx)], async (err, result) => {
       if (err) {
         console.log('Error confirming transaction: ', err);
         this.net.sendReply(remIp, {
@@ -808,10 +815,10 @@ class peerPaysObj {
     const checkSQL = `
         SELECT COUNT(*) AS count 
         FROM pLedger 
-        WHERE pledTx = '${j.trans.auth.tx}';
+        WHERE pledTx = ?;
     `;
 
-    con.query(checkSQL, async (err, result) => {
+    con.query(checkSQL, [sqlStr(j.trans.auth.tx)], async (err, result) => {
         if (err) {
             console.log('Error checking for duplicate transaction: ', err);
             this.net.sendReply(remIp, {
@@ -902,17 +909,20 @@ class peerPaysObj {
             pledPacID, pledTx, pledToAdr, pledFromAdr, pledAmount, 
             pledUnixTime, pledDate, pledToBalance,pledFrBalance, pledTxStatus, 
             pledSignature, pledSignKey
-        ) VALUES (
-            ${j.trans.payment.pacID}, '${j.trans.auth.tx}', '${j.trans.payment.to}', '${j.trans.payment.from}', 
-            ${j.trans.payment.amount}, ${j.trans.payment.unixTime}, '${j.trans.payment.date}', 
-            ${j.trans.payment.toBalance},${j.trans.payment.frBalance}, 0, '${j.trans.auth.signature}', 
-            '${j.trans.auth.pubKey}'
-        );
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?);
     `;
+    const p = j.trans.payment;
+    const a = j.trans.auth;
+    const params = [
+      sqlStr(p.pacID), sqlStr(a.tx), sqlStr(p.to), sqlStr(p.from),
+      sqlStr(p.amount), sqlStr(p.unixTime), sqlStr(p.date),
+      sqlStr(p.toBalance), sqlStr(p.frBalance), sqlStr(a.signature),
+      sqlStr(a.pubKey)
+    ];
 
-    console.log('doInsertTransaction: ' + SQL, j);
+    console.log('doInsertTransaction: ' + SQL, params);
 
-    con.query(SQL, async (err, result, fields) => {
+    con.query(SQL, params, async (err, result, fields) => {
         if (err) {
             console.log('Error inserting into pLedger: ', err);
             this.net.sendReply(remIp, {
