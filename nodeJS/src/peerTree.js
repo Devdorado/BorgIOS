@@ -6599,7 +6599,7 @@ class PeerTreeNet extends  EventEmitter {
       if(!msg.signature){
         const msgTime    = Date.now();
         msg.signature    = this.signMsg(msgTime);
-        msg.borgOISkey   = this.borgIOSkey;
+        msg.borgIOSkey   = this.borgIOSkey;
         msg.msgTime      = msgTime;
         msg.remPublicKey = this.publicKey;
         msg.remMUID      = this.peerMUID;

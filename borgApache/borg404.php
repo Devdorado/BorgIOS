@@ -3,7 +3,8 @@
 //exit( "borg404");
 //session_start();
 ini_set('memory_limit', '256M');
-ini_set('display_errors',1);
+ini_set('display_errors',0);   // public endpoint: errors go to the server log, not to the visitor
+ini_set('log_errors',1);
 error_reporting(E_ALL);
 include_once('peerReceptorAccess.php');
 

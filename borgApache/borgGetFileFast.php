@@ -1,6 +1,7 @@
 <?php
 ini_set('memory_limit', '256M');
-ini_set('display_errors',1);
+ini_set('display_errors',0);   // public endpoint: errors go to the server log, not to the visitor
+ini_set('log_errors',1);
 error_reporting(E_ALL);
 include_once('borgSess.php');
 $time_pre = microtime(true);
@@ -153,6 +154,7 @@ function sendToBrowser($tmpname,$fcheckSum,$ftype,$fname){
   readfile($tmpname);
 }  
 function fastReadFromTree($muid,$shards,$fname,$chunkSize=256*1024,$maxConections=25){
+  $results = 0;
   $res = openFileForWritingShards($fname,$shards,$chunkSize);
   if ($res->result) {
     $results = fastReadFileShards($muid,$res->fmap,$res->fhandle,$chunkSize,$maxConections);
@@ -279,7 +281,7 @@ function fastReadFileShards($muid,$fmap, $fhandle, $chunkSize, $maxConcurrentReq
  	curl_multi_select($mh,$exeT);
     } while ($running > 0);
 
-    foreach ($handles as $ch) {
+    foreach ($handles as $key => $ch) {
         $response = curl_multi_getcontent($ch);
         $info = curl_getinfo($ch);
         if ($info['http_code'] != 200) {
