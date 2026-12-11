@@ -806,7 +806,7 @@ class peerMemoryObj {
         if (j.msg.qry.qryStyle == 'bestMatch')
           this.doBestMatchQry(j.msg,j.remIp);
         else if (j.msg.qry.qryStyle == 'seqMatch')
-	  this.doSeqMatchQry(j.msg,j.remIp);
+          console.log('handleBCast():: seqMatch search is not implemented, ignored');
       }
       if (j.msg.removeMem){
         this.removeMemory(j.msg,j.remIp);
@@ -884,6 +884,30 @@ class peerMemoryObj {
       r.join = ' inner join peerBrain.peerMemLocations on plocCityID = pmcCityID ';
     return r;
   }
+  /*
+  The borgToken of the user asking for a private search travels in the
+  broadcast (j.qry.seeker).  Every cell that answers checks it itself:
+  same checks as PeerTreeNet.verifyLogin(), without the replay log, which the
+  receptor that took the request has already written.
+  Returns the seeker's address, or null.
+  */
+  verifySeeker(tok){
+    try {
+      if (!tok || !tok.pubKey || !tok.sesSig || !tok.Address) return null;
+      const tokTime = Number(tok.reqTime);
+      const now = Date.now();
+      if (isNaN(tokTime) || tokTime < now - 175000 || tokTime > now + 173000) return null;
+      if (tok.sesTok !== `${tok.Address}-${tok.reqTime}-${tok.reqId}`) return null;
+      const adr = bitcoin.payments.p2pkh({ pubkey: Buffer.from(tok.pubKey, 'hex') }).address;
+      if (adr !== tok.Address) return null;
+      const publicKey = ec.keyFromPublic(tok.pubKey, 'hex');
+      return publicKey.verify(calculateHash(tok.sesTok), tok.sesSig) ? tok.Address : null;
+    }
+    catch (err) {
+      console.log('verifySeeker():: invalid token',err.message);
+      return null;
+    }
+  }
   doBestMatchQry(j,ip){
      console.log('search from: ',ip);
      console.log('here is the search..',j);
@@ -926,12 +950,16 @@ class peerMemoryObj {
      }
      else {
        if (j.qry.isPrivate === ' = 1 ') {
-         // !! Should revalidate the seeker signature here.
-
-         SQLr += `where pmcMownerID = '${j.seeker.Address}' and pmcIsPrivate ${j.qry.isPrivate} ${scope.search + qtype} and (`;
+         // Private memories are only searched for their verified owner.
+         const seeker = this.verifySeeker(j.qry.seeker);
+         if (!seeker) {
+           console.log('doBestMatchQry():: private search without a valid seeker token, ignored');
+           return;
+         }
+         SQLr += `where pmcMownerID = ${mysql.escape(seeker)} and pmcIsPrivate ${j.qry.isPrivate} ${scope.search + qtype} and (`;
        } 
        else {
-         SQLr += `where pmcMownerID = '${j.qry.ownerID}' and pmcIsPrivate ${j.qry.isPrivate} ${scope.search + qtype} and (`;
+         SQLr += `where pmcMownerID = ${mysql.escape(j.qry.ownerID)} and pmcIsPrivate ${j.qry.isPrivate} ${scope.search + qtype} and (`;
        } 
      }
      var SQL = SQLr;
@@ -968,7 +996,7 @@ class peerMemoryObj {
   dumpQryResultsToLog(j,scope,qtype,words,nwords){
      var SQLr = "select pmcMemObjID,pmcMemWord,pmcMemObjNWords,pmcWordWeight,pmcMemTime ";
      SQLr += "from peerBrain.peerMemoryCell ";
-     SQLr += "where pmcMownerID = '"+j.qry.ownerID+"' "+scope.search + qtype+" and (";
+     SQLr += "where pmcMownerID = "+mysql.escape(j.qry.ownerID)+" "+scope.search + qtype+" and (";
      var SQL = SQLr;
      var n = 1;
      var or = 'or ';
